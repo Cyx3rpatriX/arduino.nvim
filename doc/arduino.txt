@@ -1,0 +1,336 @@
+*arduino.txt*  *arduino.nvim*  Arduino development inside Neovim, cyberpunk style
+
+                    ⚡ CYX://ARDUINO ⚡
+
+==============================================================================
+CONTENTS                                                    *arduino-contents*
+
+    1. Introduction ........................... |arduino-introduction|
+    2. Requirements ........................... |arduino-requirements|
+    3. Setup .................................. |arduino-setup|
+    4. Configuration .......................... |arduino-configuration|
+    5. Commands ............................... |arduino-commands|
+    6. Control Deck ........................... |arduino-deck|
+    7. Picker ................................. |arduino-picker|
+    8. Lua API ................................ |arduino-api|
+    9. Statusline ............................. |arduino-statusline|
+   10. Highlight groups ....................... |arduino-highlights|
+   11. Health check ........................... |arduino-health|
+   12. Troubleshooting ........................ |arduino-troubleshooting|
+
+==============================================================================
+1. INTRODUCTION                                         *arduino-introduction*
+
+arduino.nvim wraps `arduino-cli` so you can compile, upload and monitor
+Arduino sketches without leaving Neovim. All jobs run asynchronously and
+report through a neon floating log popup with an animated progress bar.
+Compiler errors are sent to the |quickfix| list, and failed jobs trigger a
+short glitch effect on the popup.
+
+==============================================================================
+2. REQUIREMENTS                                         *arduino-requirements*
+
+- Neovim 0.10 or newer (0.11+ recommended)
+- `arduino-cli` available in $PATH (or set |arduino-config-cli|)
+- A core installed for your board: >
+    arduino-cli core update-index
+    arduino-cli core install arduino:avr
+<
+- A terminal font with box-drawing and geometric glyphs.
+
+Sketch folders must share the name of their `.ino` file, for example
+`Blink/Blink.ino`. This is an arduino-cli requirement. |:ArduinoNew| takes
+care of it for you.
+
+==============================================================================
+3. SETUP                                                       *arduino-setup*
+
+Call setup() once, for example from your plugin manager config: >lua
+    require("arduino").setup({
+      fqbn = "arduino:avr:uno",
+    })
+<
+Calling setup() is optional; defaults are used otherwise. The commands in
+|arduino-commands| are defined as soon as the plugin loads.
+
+==============================================================================
+4. CONFIGURATION                                         *arduino-configuration*
+
+Defaults: >lua
+    require("arduino").setup({
+      cli = "arduino-cli",
+      fqbn = nil,
+      port = nil,
+      baudrate = 9600,
+      open_log = true,
+      qf_on_error = true,
+      glitch = true,
+      glitch_ms = 450,
+      sketchbook = nil,
+      colors = {
+        primary = "#1f51ff",
+        accent = "#00f0ff",
+        ok = "#39ff14",
+        err = "#ff2a6d",
+      },
+    })
+<
+                                                        *arduino-config-cli*
+cli          string (default "arduino-cli")
+             Path to the arduino-cli executable.
+
+                                                       *arduino-config-fqbn*
+fqbn         string|nil (default nil)
+             Default board, for example "arduino:avr:uno". When nil you
+             are asked to pick one on first use.
+
+                                                       *arduino-config-port*
+port         string|nil (default nil)
+             Default serial port, for example "/dev/ttyACM0" or "COM3".
+
+                                                   *arduino-config-baudrate*
+baudrate     number (default 9600)
+             Baud rate for |:ArduinoMonitor|.
+
+                                                   *arduino-config-open_log*
+open_log     boolean (default true)
+             Open the log popup automatically on compile and upload.
+
+                                                *arduino-config-qf_on_error*
+qf_on_error  boolean (default true)
+             Open the quickfix window when a job fails and errors were
+             parsed.
+
+                                                      *arduino-config-glitch*
+glitch       boolean (default true)
+             Flash and scramble the log popup when a job fails.
+
+                                                   *arduino-config-glitch_ms*
+glitch_ms    number (default 450)
+             Duration of the glitch effect in milliseconds.
+
+                                                   *arduino-config-sketchbook*
+sketchbook   string|nil (default nil)
+             Folder where |:ArduinoNew| creates sketches. When nil,
+             "~/Arduino" is used.
+
+                                                      *arduino-config-colors*
+colors       table
+             primary   Borders and titles (default "#1f51ff")
+             accent    Popup text (default "#00f0ff")
+             ok        Success state (default "#39ff14")
+             err       Error state (default "#ff2a6d")
+             bg        Optional popup background (default "#0a0a12")
+
+==============================================================================
+5. COMMANDS                                                 *arduino-commands*
+
+                                                            *:ArduinoCompile*
+:ArduinoCompile
+    Compile the sketch in the current buffer. Asks for a board if none is
+    set. Errors and warnings are added to the quickfix list.
+
+                                                             *:ArduinoUpload*
+:ArduinoUpload
+    Compile and upload the sketch. Asks for a board and port if needed.
+
+                                                              *:ArduinoBoard*
+:ArduinoBoard [fqbn]
+    Without an argument, open the board picker. With an argument, set the
+    board directly, for example `:ArduinoBoard arduino:avr:nano`.
+
+                                                               *:ArduinoPort*
+:ArduinoPort [port]
+    Without an argument, open the port picker. With an argument, set the
+    port directly, for example `:ArduinoPort /dev/ttyUSB0`.
+
+                                                            *:ArduinoMonitor*
+:ArduinoMonitor
+    Open a floating serial monitor on the selected port. Press <C-q> in the
+    monitor to close it.
+
+                                                                *:ArduinoLog*
+:ArduinoLog
+    Toggle the log popup. Press `q` inside the popup to close it.
+
+                                                             *:ArduinoStatus*
+:ArduinoStatus
+    Show the current board and port.
+
+                                                               *:ArduinoDeck*
+:ArduinoDeck
+    Open the |arduino-deck|.
+
+                                                                *:ArduinoLib*
+:ArduinoLib [query]
+    Open the library manager. With a {query}, search the Arduino library
+    index directly and pick a result to install. Without one, a menu offers:
+
+        Search & install      type a query, pick a result, install it
+        Installed libraries   pick one to upgrade or uninstall
+        Update index          refresh the library index
+        Upgrade all           upgrade every installed library
+
+    Installs run through the log popup with the animated progress bar.
+
+                                                                *:ArduinoNew*
+:ArduinoNew [name]
+    Create a new sketch from a template. Without a {name} you are prompted
+    for one. The sketch is created as `<sketchbook>/<name>/<name>.ino` and
+    opened. Names may contain letters, digits, `_`, `-` and `.` (max 63).
+
+    Templates: Blank, Blink, Serial Hello, Button, Analog Read, Fade,
+    Servo Sweep and NeoPixel (needs the Adafruit NeoPixel library, see
+    |:ArduinoLib|).
+
+                                                              *:ArduinoGlitch*
+:ArduinoGlitch
+    Preview the glitch effect on a fake failed build.
+
+==============================================================================
+6. CONTROL DECK                                                *arduino-deck*
+
+A one-key dashboard showing sketch, board, port, baud rate and job state.
+Keys inside the deck:
+
+    c         compile
+    u         upload
+    m         monitor
+    l         toggle log
+    b         pick board (returns to the deck afterwards)
+    p         pick port (returns to the deck afterwards)
+    i         library manager
+    n         new sketch
+    q, <Esc>  close
+
+==============================================================================
+7. PICKER                                                     *arduino-picker*
+
+Board, port, library and template selection use a themed fuzzy picker. Type
+to filter; every space-separated term must match. Keys:
+
+    <Down> <C-n> <Tab> <C-j>      move down
+    <Up> <C-p> <S-Tab> <C-k>      move up
+    <CR>                          select
+    <Esc> <C-c>                   cancel
+
+==============================================================================
+8. LUA API                                                       *arduino-api*
+
+All functions live in `require("arduino")`.
+
+setup({opts})                                                *arduino.setup()*
+    Configure the plugin. See |arduino-configuration|.
+
+compile()                                                  *arduino.compile()*
+upload()                                                    *arduino.upload()*
+monitor()                                                  *arduino.monitor()*
+    Same as the matching commands.
+
+pick_board({cb})                                        *arduino.pick_board()*
+pick_port({cb})                                          *arduino.pick_port()*
+    Open a picker. The optional {cb} runs after a choice is made.
+
+set_board({fqbn})                                        *arduino.set_board()*
+set_port({port})                                          *arduino.set_port()*
+    Set the board or port directly. Without an argument they open the
+    picker.
+
+toggle_log()                                             *arduino.toggle_log()*
+    Toggle the log popup.
+
+dashboard()                                               *arduino.dashboard()*
+    Open the control deck.
+
+lib({query})                                                    *arduino.lib()*
+    Open the library manager, optionally searching for {query}.
+
+new({name})                                                      *arduino.new()*
+    Create a sketch from a template. {name} is optional.
+
+status()                                                    *arduino.status()*
+    Return a one-line status string, for example: >
+        ⚡ arduino:avr:uno @ /dev/ttyACM0
+<
+    A trailing "⟳" is added while a job is running.
+
+statusline()                                           *arduino.statusline()*
+    Return a compact status string such as "⚡ uno @ ttyACM0 ✔".
+
+statusline_state()                               *arduino.statusline_state()*
+    Return "busy", "ok", "fail" or "idle".
+
+==============================================================================
+9. STATUSLINE                                             *arduino-statusline*
+
+lualine ~
+A native component is included: >lua
+    require("lualine").setup({
+      sections = { lualine_x = { "arduino" } },
+    })
+<
+It shows the board and port, for example "⚡ uno @ ttyACM0", with a spinner
+while a job runs and a check or cross mark afterwards. By default it only
+appears in `.ino` buffers and takes its colors from |arduino-config-colors|.
+Pass `cond` or `color` to override.
+
+Plain 'statusline' ~
+>vim
+    set statusline+=%{v:lua.require'arduino'.statusline()}
+<
+Other plugins ~
+Use |arduino.statusline()| for the text and |arduino.statusline_state()|
+for coloring.
+
+==============================================================================
+10. HIGHLIGHT GROUPS                                      *arduino-highlights*
+
+Groups are (re)defined from |arduino-config-colors| whenever a popup opens.
+
+    ArduinoBorder      popup borders
+    ArduinoNormal      popup text
+    ArduinoTitle       title bar
+    ArduinoOk          success title/footer
+    ArduinoErr         error title/footer
+    ArduinoFooter      footer and progress bar
+    ArduinoErrText     error lines in the log
+    ArduinoWarnText    warning lines in the log
+    ArduinoLabel       deck labels
+    ArduinoValue       deck values
+    ArduinoKey         deck key hints
+    ArduinoDim         deck separators
+    ArduinoOkText      ready state text
+    ArduinoTitleText   deck heading
+    ArduinoSel         selected picker row
+
+==============================================================================
+11. HEALTH CHECK                                              *arduino-health*
+
+>vim
+    :checkhealth arduino
+<
+Checks the Neovim version, the arduino-cli executable and version, installed
+board cores, your default board and sketchbook, serial port permissions on
+Linux, and whether lualine is available.
+
+==============================================================================
+12. TROUBLESHOOTING                                   *arduino-troubleshooting*
+
+"arduino-cli not found in PATH"
+    Install arduino-cli or set |arduino-config-cli| to the full path.
+
+"No boards found"
+    Install a core: `arduino-cli core install arduino:avr`
+
+"No serial ports detected"
+    Check the cable. On Linux, add your user to the `dialout` group:
+    `sudo usermod -aG dialout $USER`, then log out and in again.
+
+"Current buffer is not an Arduino sketch"
+    Run the command from a `.ino` or `.pde` buffer.
+
+Broken border glyphs
+    Use a font that supports box drawing and geometric shapes.
+
+==============================================================================
+vim:tw=78:ts=8:ft=help:norl:
